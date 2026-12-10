@@ -196,6 +196,78 @@ def plot_event_vs_timestamp_f1(grouped: Dict[str, Dict[float, Dict[str, Any]]], 
     plt.close(fig)
 
 
+def plot_ablations_and_reverse(
+    mean_summary_path: Path,
+    median_summary_path: Path,
+    modality_summary_path: Path,
+    reverse_summary_path: Path,
+    out_dir: Path,
+) -> None:
+    if not (median_summary_path.exists() and modality_summary_path.exists() and reverse_summary_path.exists()):
+        return
+
+    g_mean = _load_grouped(mean_summary_path)
+    g_med = _load_grouped(median_summary_path)
+    g_mod = _load_grouped(modality_summary_path)
+    g_rev = _load_grouped(reverse_summary_path)
+
+    fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.5), layout="constrained")
+
+    # Panel A: WADI -> SWaT Adapter variants (Standard Mean, Standard Median, Modality Mean)
+    ablation_specs = [
+        ("Standard Adapter (Mean Agg)", g_mean, "#0072B2", "o", "-"),
+        ("Standard Adapter (Median Agg)", g_med, "#009E73", "^", "--"),
+        ("Modality-Grouped Adapter (Mean Agg)", g_mod, "#E69F00", "s", "-."),
+    ]
+    for label, grp, color, marker, ls in ablation_specs:
+        means, stds = [], []
+        for b in BUDGETS:
+            entry = grp.get("pretrained_adapter", {}).get(b)
+            vals = [float(r["timestamp_auroc"]) for r in entry["per_seed_runs"] if r.get("status") == "COMPLETED"] if entry else []
+            means.append(float(np.mean(vals)) if vals else np.nan)
+            stds.append(float(np.std(vals)) if vals else 0.0)
+        axes[0].errorbar(X_POS, means, yerr=stds, label=label, color=color, marker=marker, linestyle=ls, linewidth=2.0, markersize=6, capsize=4)
+
+    axes[0].set_xticks(X_POS, X_LABELS)
+    axes[0].set_xlabel("Target-Domain Normal Data Budget (% of SWaT)")
+    axes[0].set_ylabel("Timestamp AUROC")
+    axes[0].set_ylim(0.30, 0.90)
+    axes[0].set_title("A. WADI → SWaT Adapter & Scoring Ablations (n = 5 seeds)")
+    axes[0].grid(True, linestyle="--", alpha=0.35)
+    axes[0].spines["top"].set_visible(False)
+    axes[0].spines["right"].set_visible(False)
+    axes[0].legend(loc="lower right", frameon=False, fontsize=8.5)
+
+    # Panel B: Reverse Transfer SWaT -> WADI (n = 3 seeds, budgets 1%, 5%, 10%)
+    rev_budgets = [1.0, 5.0, 10.0]
+    rev_x = np.arange(len(rev_budgets))
+    rev_labels = ["1%", "5%", "10%"]
+    for mtype, style in MODEL_STYLES.items():
+        if mtype not in g_rev:
+            continue
+        means, stds = [], []
+        for b in rev_budgets:
+            entry = g_rev[mtype].get(b)
+            vals = [float(r["timestamp_auroc"]) for r in entry["per_seed_runs"] if r.get("status") == "COMPLETED"] if entry else []
+            means.append(float(np.mean(vals)) if vals else np.nan)
+            stds.append(float(np.std(vals)) if vals else 0.0)
+        axes[1].errorbar(rev_x, means, yerr=stds, label=style["label"], color=style["color"], marker=style["marker"], linestyle=style["linestyle"], linewidth=2.0, markersize=6, capsize=4)
+
+    axes[1].set_xticks(rev_x, rev_labels)
+    axes[1].set_xlabel("Target-Domain Normal Data Budget (% of WADI)")
+    axes[1].set_ylabel("Timestamp AUROC")
+    axes[1].set_ylim(0.55, 0.76)
+    axes[1].set_title("B. Reverse Transfer: SWaT → WADI (n = 3 seeds)")
+    axes[1].grid(True, linestyle="--", alpha=0.35)
+    axes[1].spines["top"].set_visible(False)
+    axes[1].spines["right"].set_visible(False)
+    axes[1].legend(loc="lower right", frameon=False, fontsize=8.5)
+
+    fig.suptitle("Ablations & Bidirectional Cross-Facility Transfer", fontsize=12, fontweight="bold")
+    fig.savefig(out_dir / "fig4_ablations_and_reverse.png", dpi=300)
+    plt.close(fig)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Generate ORBIT publication figures")
     parser.add_argument(
@@ -221,6 +293,13 @@ def main() -> None:
     plot_budget_scaling(grouped, out_dir)
     plot_pretraining_curve(Path(args.pretrain_history), out_dir)
     plot_event_vs_timestamp_f1(grouped, out_dir)
+    plot_ablations_and_reverse(
+        mean_summary_path=Path(args.summary_path),
+        median_summary_path=Path("results/transfer_experiments/wadi_to_swat_median/multi_seed_benchmark_summary.json"),
+        modality_summary_path=Path("results/transfer_experiments/wadi_to_swat_modality_adapter/multi_seed_benchmark_summary.json"),
+        reverse_summary_path=Path("results/transfer_experiments/swat_to_wadi/multi_seed_benchmark_summary.json"),
+        out_dir=out_dir,
+    )
     print(f"Generated figures in {out_dir}")
 
 

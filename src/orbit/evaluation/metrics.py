@@ -114,6 +114,13 @@ def select_validation_threshold(
         mean = float(np.mean(val_scores))
         std = float(np.std(val_scores))
         threshold = mean + k_sigma * std
+    elif method == "mad":
+        median = float(np.median(val_scores))
+        mad = float(np.median(np.abs(val_scores - median)))
+        robust_std = 1.4826 * mad
+        if robust_std < 1e-8:
+            robust_std = float(np.std(val_scores))
+        threshold = median + k_sigma * robust_std
     elif method == "max":
         threshold = float(np.max(val_scores))
     else:

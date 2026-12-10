@@ -545,3 +545,34 @@ def test_try_load_resumed_record_validation(tmp_path):
     assert _try_load_resumed_record(m_path, 123, "results/pretraining/wadi/pretrained_backbone.pt", resolved) is None
     m_path.write_text("{broken json", encoding="utf-8")
     assert _try_load_resumed_record(m_path, 42, "results/pretraining/wadi/pretrained_backbone.pt", resolved) is None
+
+
+def test_runner_modality_and_feature_aggregation_flags(tmp_path, monkeypatch):
+    """Verifies --use-modality-grouping and --feature-aggregation CLI/YAML resolution."""
+    import yaml
+
+    cfg_path = tmp_path / "mod_cfg.yaml"
+    with open(cfg_path, "w", encoding="utf-8") as f:
+        yaml.safe_dump(
+            {
+                "architecture": {"use_modality_grouping": True},
+                "evaluation": {"feature_aggregation": "median"},
+            },
+            f,
+        )
+
+    parser = parse_args()
+    monkeypatch.setattr(sys, "argv", ["run_transfer_experiments.py", "--config", str(cfg_path)])
+    args_yaml = resolve_configuration(parser)
+    assert args_yaml.use_modality_grouping is True
+    assert args_yaml.feature_aggregation == "median"
+
+    parser2 = parse_args()
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["run_transfer_experiments.py", "--config", str(cfg_path), "--feature-aggregation", "trimmed_mean", "--models", "pretrained_adapter"],
+    )
+    args_cli = resolve_configuration(parser2)
+    assert args_cli.feature_aggregation == "trimmed_mean"
+    assert args_cli.models == ["pretrained_adapter"]

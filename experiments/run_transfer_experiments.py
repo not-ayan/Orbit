@@ -75,15 +75,24 @@ def parse_args():
     parser.add_argument("--d-adapter", type=int, default=16)
     parser.add_argument("--num-layers", type=int, default=3)
     parser.add_argument("--dropout", type=float, default=0.1)
+    parser.add_argument("--use-modality-grouping", action="store_true", help="Use physical modality-grouped sensor projections for AdaptedTransformerModel")
 
     parser.add_argument("--window-size", type=int, default=128)
     parser.add_argument("--stride-train", type=int, default=32)
     parser.add_argument("--stride-test", type=int, default=32)
     parser.add_argument("--aggregation", type=str, default="mean", choices=["mean", "max"])
+    parser.add_argument("--feature-aggregation", type=str, default="mean", choices=["mean", "median", "trimmed_mean"])
     parser.add_argument("--matching-rule", type=str, default="overlap", choices=["overlap", "iou"])
     parser.add_argument("--matching-strategy", type=str, default="optimal", choices=["optimal", "greedy"])
-    parser.add_argument("--threshold-method", type=str, default="percentile", choices=["percentile", "mean_std", "max"])
+    parser.add_argument("--threshold-method", type=str, default="percentile", choices=["percentile", "mean_std", "mad", "max"])
     parser.add_argument("--percentile", type=float, default=99.0)
+    parser.add_argument(
+        "--models",
+        nargs="+",
+        default=None,
+        choices=["lstm_autoencoder", "scratch_transformer", "pretrained_adapter", "pretrained_finetune"],
+        help="Optional subset of model types to run (default: all benchmark models).",
+    )
 
     parser.add_argument("--budget-mode", type=str, default="raw", choices=["raw", "window"])
     parser.add_argument("--scale-method", type=str, default="standard", choices=["standard", "minmax"])
@@ -155,6 +164,8 @@ def resolve_configuration(parser: argparse.ArgumentParser) -> argparse.Namespace
             args.d_adapter = arch_cfg["d_adapter"]
         if "dropout" not in cli_provided and "dropout" in arch_cfg:
             args.dropout = arch_cfg["dropout"]
+        if "use_modality_grouping" not in cli_provided and "use_modality_grouping" in arch_cfg:
+            args.use_modality_grouping = bool(arch_cfg["use_modality_grouping"])
 
         eval_cfg = cfg.get("evaluation", {})
         if "window_size" not in cli_provided and "window_size" in eval_cfg:
@@ -169,6 +180,8 @@ def resolve_configuration(parser: argparse.ArgumentParser) -> argparse.Namespace
             args.matching_strategy = eval_cfg["matching_strategy"]
         if "aggregation" not in cli_provided and "aggregation" in eval_cfg:
             args.aggregation = eval_cfg["aggregation"]
+        if "feature_aggregation" not in cli_provided and "feature_aggregation" in eval_cfg:
+            args.feature_aggregation = eval_cfg["feature_aggregation"]
         if "threshold_method" not in cli_provided and "threshold_method" in eval_cfg:
             args.threshold_method = eval_cfg["threshold_method"]
         if "percentile" not in cli_provided and "percentile" in eval_cfg:
@@ -275,9 +288,12 @@ def _build_resolved_args_dict(args: argparse.Namespace) -> Dict[str, Any]:
         "dim_feedforward": args.dim_feedforward,
         "d_adapter": args.d_adapter,
         "dropout": args.dropout,
+        "use_modality_grouping": getattr(args, "use_modality_grouping", False),
         "window_size": args.window_size,
         "stride_train": args.stride_train,
         "stride_test": args.stride_test,
+        "aggregation": args.aggregation,
+        "feature_aggregation": getattr(args, "feature_aggregation", "mean"),
         "epochs": args.epochs,
         "batch_size": args.batch_size,
         "lr": args.lr,
@@ -518,6 +534,7 @@ def run_benchmark():
                             aggregation=args.aggregation,
                             matching_rule=args.matching_rule,
                             matching_strategy=args.matching_strategy,
+                            feature_aggregation=args.feature_aggregation,
                         )
                         metrics = evaluator.evaluate(
                             test_loader=test_loader,
@@ -593,6 +610,9 @@ def run_benchmark():
                     continue
 
             configs_to_test = _build_configs_for_budget(budget)
+            if args.models:
+                allowed = set(args.models)
+                configs_to_test = [c for c in configs_to_test if c["type"] in allowed]
             if args.resume:
                 resumed_map = {
                     cfg["type"]: _try_load_resumed_record(
@@ -702,6 +722,7 @@ def run_benchmark():
                         dropout=args.dropout,
                         max_len=max(512, args.window_size),
                         mode=cfg["mode"],
+                        use_modality_grouping=args.use_modality_grouping,
                     )
                     param_summary = model.get_parameter_summary()
 
@@ -726,6 +747,7 @@ def run_benchmark():
                     aggregation=args.aggregation,
                     matching_rule=args.matching_rule,
                     matching_strategy=args.matching_strategy,
+                    feature_aggregation=args.feature_aggregation,
                 )
 
                 if cal_loader is not None:

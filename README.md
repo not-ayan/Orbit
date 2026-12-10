@@ -2,7 +2,7 @@
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 [![PyTorch 2.0+](https://img.shields.io/badge/pytorch-2.0%2B-ee4c2c.svg)](https://pytorch.org/)
-[![Tests: 70 Passing](https://img.shields.io/badge/tests-70%20passing-2ea44f.svg)](#testing)
+[![Tests: 72 Passing](https://img.shields.io/badge/tests-72%20passing-2ea44f.svg)](#2-testing)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 **Self-Supervised Temporal Pretraining and Parameter-Efficient Few-Shot Adaptation for Multivariate Industrial Anomaly Detection**
@@ -117,16 +117,41 @@ All results below are from the post-repair raw-timeline benchmark (`results/tran
 
 #### Key Empirical Observations & Honest Limitations
 - **10% Few-Shot Regime:** `ORBIT Pretrained + Adapter` achieves the highest discrimination (`0.8333 ± 0.0114` AUROC, `0.2533 ± 0.0789` PR-AUC), significantly outperforming the `LSTM Autoencoder` (`+0.0526` AUROC, one-sided paired Wilcoxon $p = 0.0312$) using only `8.27%` trainable parameters. While `Adapter` shows positive mean AUROC deltas over `Scratch Transformer` across all 4 budgets (`+0.0553`, `+0.0381`, `+0.0036`, `+0.0168`) and over `Full Fine-Tune` (`+0.0279`, `+0.0525`, `+0.0066`, `+0.0095`), paired Wilcoxon tests against Transformer controls at $n=5$ do not cross $p < 0.05$ ($p \in [0.0625, 0.5000]$).
-- **Calibration Sensitivity & Regime Drift:** Under SWaT A8's cross-week temporal split (June normal days vs. July attack days), fixed 99th-percentile calibration thresholds on short early slices (`1%` yields 1 calibration window; `100%` fits on earlier June regimes) trigger high false-alarm rates at test time (`Timestamp F1 ≈ 0.02–0.05`) despite strong ranking AUROC at `10%`.
+- **Root Cause of `1%`/`5%` Explosion & `100%` Collapse:** Channel-level diagnostics on `seed 42` show that (1) short `1%/5%` training prefixes retain quasi-constant tags (`FIT602`, `DPIT301`) whose z-scores clip at `±10` on later cycles, and (2) under SWaT A8's cross-week temporal split (June normal days vs. July attack days), multi-week drift on a few sensors (e.g., `AIT502`, `P101`, `MV201`) dominates unweighted channel-mean MSE across all July windows (`100%` AUROC `0.5862` with `mean` vs. `0.7259` with `median` for Adapter). Window-level RevIN-style mean centering was tested and rejected because subtracting window means erases sustained level/state attacks (`10%` AUROC dropped `0.8345 → 0.6343`).
 
-### 3. Additional Verified Benchmarks
-- **Post-Repair SWaT In-Domain Baselines (`10` epochs, 80/20 split):**
+### 3. Ablations: Feature-Median Aggregation & Modality-Grouped Adapters (`n = 5` seeds)
+
+To test drift sensitivity without target-test leakage, we evaluated (a) channel-`median` error aggregation (`--feature-aggregation median`, `results/transfer_experiments/wadi_to_swat_median/`) and (b) physics-informed `ModalityGrouped` projections (`--use-modality-grouping`, `results/transfer_experiments/wadi_to_swat_modality_adapter/`) across all 5 seeds:
+
+| Ablation Variant | 1.0% AUROC | 5.0% AUROC | 10.0% AUROC | 100.0% AUROC | Key Trade-Off / Finding |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **Adapter (`mean` agg, standard)** | `0.5712 ± 0.0697` | `0.5162 ± 0.0398` | **`0.8333 ± 0.0114`** | `0.5862 ± 0.0298` | Peak `10%` discrimination; vulnerable to `100%` channel drift |
+| **Adapter (`median` agg, standard)** | `0.4332 ± 0.0950` | `0.4840 ± 0.0718` | `0.7540 ± 0.0596` | **`0.7259 ± 0.0590`** | Recovers `100%` AUROC (`+0.1397`); beats LSTM at `1%`, `5%`, `10%` ($p=0.0312$) |
+| **Full FT / Scratch (`median` agg)** | `0.4303` / `0.4851` | `0.5308` / `0.5321` | `0.6626` / `0.7073` | `0.7773` / `0.7246` | Confirms `median` scoring resolves `100%` drift collapse across all architectures |
+| **Modality-Grouped Adapter (`mean` agg)** | `0.5064 ± 0.0322` | `0.4913 ± 0.0195` | `0.8144 ± 0.0103` | `0.5796 ± 0.0134` | Highest `10%` Timestamp F1 (`0.0480`); slightly lower AUROC than dense projection |
+
+### 4. Bidirectional Reverse Transfer (`SWaT → WADI`, `n = 3` seeds)
+
+Evaluated across seeds `[42, 123, 456]` (`4` epochs, `results/transfer_experiments/swat_to_wadi/`) after SWaT masked pretraining (`0.1940` val MSE):
+
+| Budget | Model | Timestamp AUROC | Timestamp PR-AUC | Timestamp F1 | Event F1 (Optimal) |
+| :---: | :--- | :---: | :---: | :---: | :---: |
+| **0.0%** | Strict Zero-Shot | `UNAVAILABLE` *(52 → 123 unmapped channels)* | — | — | — |
+| **1.0%** | LSTM / Scratch / Adapter / Full FT | **`0.6330`** / `0.6178` / `0.6152` / `0.6182` | **`0.1032`** / `0.0864` / `0.0899` / `0.0904` | **`0.1512`** / `0.1500` / `0.1454` / `0.1490` | **`0.0640`** / `0.0578` / `0.0521` / `0.0427` |
+| **5.0%** | LSTM / Scratch / Adapter / Full FT | **`0.7125`** / `0.6920` / `0.6948` / `0.6902` | `0.1359` / `0.1361` / **`0.1400`** / `0.1388` | **`0.1579`** / `0.1239` / `0.1356` / `0.1214` | `0.0194` / `0.0186` / `0.0137` / **`0.0205`** |
+| **10.0%** | LSTM / Scratch / Adapter / Full FT | `0.6810` / **`0.6968`** / `0.6937` / **`0.6968`** | `0.1226` / **`0.1399`** / `0.1389` / `0.1368` | `0.2049` / `0.2154` / **`0.2272`** / `0.2126` | `0.0170` / `0.0168` / `0.0159` / **`0.0179`** |
+
+<p align="center">
+  <img src="ORBIT_RESEARCH_PROGRESS_REPORT/figures/fig4_ablations_and_reverse.png" alt="Ablations and Bidirectional SWaT to WADI Transfer" width="95%">
+</p>
+
+### 5. Post-Repair In-Domain Baselines
+- **SWaT A8 (`10` epochs, 80/20 split):**
   - `LSTMAutoencoder`: Timestamp AUROC `0.5950`, PR-AUC `0.0199`, Timestamp F1 `0.0542`, Event F1 `0.0759` (`3/14` events).
   - `TransformerAutoencoder`: Timestamp AUROC `0.5455`, PR-AUC `0.0199`, Timestamp F1 `0.0363`, Event F1 `0.1509` (`4/14` events).
-- **Reverse Cross-Facility Transfer (`SWaT → WADI`, Seed `42`, `4` epochs):**
-  - `0%`: `UNAVAILABLE` (`52 → 123` raw channels without mapping).
-  - `1%` (`7,845` rows, `72` active features): AUROC `0.6075` (Adapter) / `0.6151` (Fine-Tune) / `0.6183` (Scratch) / `0.6297` (LSTM).
-  - `5%` (`39,228` rows): AUROC `0.6865` (Adapter) / `0.6831` (Fine-Tune) / `0.6937` (Scratch) / `0.7164` (LSTM).
+- **WADI A2 (`6` epochs, 80/20 split):**
+  - `LSTMAutoencoder`: Timestamp AUROC `0.6196`, PR-AUC `0.0987`, Timestamp F1 `0.1115`, Event F1 `0.0791` (`7/14` events).
+  - `TransformerAutoencoder`: Timestamp AUROC `0.6656`, PR-AUC `0.2130`, Timestamp F1 `0.2139`, Event F1 `0.0390` (`9/14` events).
 
 ---
 
@@ -152,7 +177,7 @@ ORBIT/
 │   ├── run_transformer_baseline.py       # In-domain Transformer baseline
 │   ├── run_statistical_analysis.py       # Bootstrap CIs & paired Wilcoxon tests
 │   └── generate_figures.py               # Publication-ready Matplotlib figures
-├── tests/                                # 11 pytest modules (70 unit & integration tests)
+├── tests/                                # 12 pytest modules (72 unit & integration tests)
 ├── ORBIT_RESEARCH_PROGRESS_REPORT/       # Progress report, slide deck & generated figures
 ├── RESEARCH_PROTOCOL.md                  # Formal scientific protocol & definitions
 ├── pyproject.toml                        # PEP 621 package & pytest config
@@ -175,7 +200,7 @@ pip install -e ".[dev]"
 ```powershell
 pytest -v
 ```
-Runs all **70 unit and integration tests** across 11 modules without requiring raw datasets (dataset-specific path tests skip gracefully if raw CSVs are absent).
+Runs all **72 unit and integration tests** across 12 modules without requiring raw datasets (dataset-specific path tests skip gracefully if raw CSVs are absent).
 
 ### 3. Running the Full Pipeline
 Place raw **WADI A2** and **SWaT A8** datasets under `datasets/` (paths configured in [configs/data_config.yaml](configs/data_config.yaml)):
@@ -188,12 +213,14 @@ python -m orbit.data.prepare --dataset swat
 # 2. Self-supervised masked pretraining on WADI (source)
 python experiments/run_masked_pretraining.py --source-dataset wadi --epochs 6 --mask-ratio 0.20
 
-# 3. Multi-seed WADI -> SWaT few-shot adaptation benchmark
+# 3. Multi-seed WADI -> SWaT few-shot adaptation benchmark (standard + ablations)
 python experiments/run_transfer_experiments.py --config configs/transfer_config.yaml
+python experiments/run_transfer_experiments.py --config configs/transfer_config.yaml --budgets 1.0 5.0 10.0 100.0 --feature-aggregation median --out-dir results/transfer_experiments/wadi_to_swat_median
+python experiments/run_transfer_experiments.py --config configs/transfer_config.yaml --budgets 1.0 5.0 10.0 100.0 --use-modality-grouping --models pretrained_adapter --out-dir results/transfer_experiments/wadi_to_swat_modality_adapter
 
 # 4. Reverse SWaT -> WADI transfer
 python experiments/run_masked_pretraining.py --source-dataset swat --epochs 6 --mask-ratio 0.20
-python experiments/run_transfer_experiments.py --config configs/reverse_transfer_config.yaml
+python experiments/run_transfer_experiments.py --config configs/reverse_transfer_config.yaml --seeds 42 123 456
 
 # 5. Statistical significance tests & publication figures
 python experiments/run_statistical_analysis.py

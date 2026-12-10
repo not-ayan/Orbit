@@ -277,3 +277,40 @@ def test_point_adjusted_metrics():
     assert metrics.timestamp_recall == 0.1
     assert metrics.point_adjusted_recall == 1.0
     assert metrics.point_adjusted_f1 == 1.0
+
+
+def test_feature_aggregation_median_and_trimmed_mean_resist_drifted_channels():
+    """
+    Verifies that median and trimmed_mean feature aggregations resist isolated drifted sensors,
+    and that MAD thresholding returns a finite robust cutoff.
+    """
+    from orbit.evaluation.metrics import select_validation_threshold
+
+    class ChannelDriftModel(nn.Module):
+        def forward(self, x):
+            return torch.zeros_like(x)
+
+    # 6 channels: channel 0 has a constant large drift (+10.0) across all timesteps;
+    # anomaly at t=40..50 spikes all 6 channels to +5.0.
+    T, F = 100, 6
+    data = np.zeros((T, F), dtype=np.float32)
+    data[:, 0] = 10.0
+    labels = np.zeros(T, dtype=np.int64)
+    data[40:50, 1:] = 5.0
+    labels[40:50] = 1
+
+    ds = SlidingWindowDataset(data, labels=labels, window_size=16, stride=4)
+    loader = DataLoader(ds, batch_size=8)
+
+    eval_median = AnomalyEvaluator(ChannelDriftModel(), feature_aggregation="median")
+    step_med, _, _ = eval_median.compute_step_errors(loader)
+    # Median ignores the single drifted channel 0 (100.0) on normal steps (0.0) vs anomaly (25.0)
+    assert np.isclose(step_med[0, 0], 0.0)
+    assert np.isclose(step_med[10, 0], 25.0)
+
+    eval_trim = AnomalyEvaluator(ChannelDriftModel(), feature_aggregation="trimmed_mean")
+    step_trim, _, _ = eval_trim.compute_step_errors(loader)
+    assert np.isclose(step_trim[0, 0], 0.0)
+
+    mad_th = select_validation_threshold(np.array([0.1, 0.12, 0.11, 0.09, 10.0]), method="mad", k_sigma=3.0)
+    assert 0.1 < mad_th < 1.0

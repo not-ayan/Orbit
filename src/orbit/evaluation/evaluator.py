@@ -37,13 +37,20 @@ class AnomalyEvaluator:
         aggregation: str = "mean",  # 'mean' or 'max' across overlapping windows
         matching_rule: str = "overlap",  # 'overlap' or 'iou'
         matching_strategy: str = "optimal",  # 'optimal' (linear_sum_assignment) or 'greedy'
+        feature_aggregation: str = "mean",  # 'mean', 'median', or 'trimmed_mean' across sensors
     ):
+        if feature_aggregation not in ("mean", "median", "trimmed_mean"):
+            raise ValueError(
+                f"Unsupported feature_aggregation '{feature_aggregation}'. "
+                f"Expected 'mean', 'median', or 'trimmed_mean'."
+            )
         self.device = torch.device(device if device else ("cuda" if torch.cuda.is_available() else "cpu"))
         self.model = model.to(self.device)
         self.model.eval()
         self.aggregation = aggregation
         self.matching_rule = matching_rule
         self.matching_strategy = matching_strategy
+        self.feature_aggregation = feature_aggregation
 
     @torch.no_grad()
     def compute_step_errors(
@@ -69,8 +76,17 @@ class AnomalyEvaluator:
             batch_x = batch_x.to(self.device)
             # Reconstruct batch: (B, L, F)
             recon_x = self.model(batch_x)
-            # Per-timestep squared error across features: (B, L)
-            per_step_err = ((batch_x - recon_x) ** 2).mean(dim=-1)
+            sq_err = (batch_x - recon_x) ** 2
+            # Per-timestep error across features: (B, L)
+            if self.feature_aggregation == "median":
+                per_step_err = sq_err.median(dim=-1).values
+            elif self.feature_aggregation == "trimmed_mean":
+                num_features = sq_err.shape[-1]
+                keep_k = max(1, int(0.85 * num_features))
+                sorted_err, _ = torch.sort(sq_err, dim=-1)
+                per_step_err = sorted_err[..., :keep_k].mean(dim=-1)
+            else:
+                per_step_err = sq_err.mean(dim=-1)
 
             if self.aggregation == "mean":
                 win_scores = per_step_err.mean(dim=-1)

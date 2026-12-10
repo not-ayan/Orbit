@@ -22,11 +22,11 @@ Industrial Cyber-Physical Systems (CPS)—such as municipal water treatment plan
 
 The **ORBIT** (Operational Resilience Benchmark for Industrial Time-Series) project investigates whether self-supervised temporal representation learning pre-trained on a sensor-dense source facility (the Water Distribution testbed, WADI, yielding 92 active telemetry channels) can capture generalizable physical process dynamics that improve unsupervised anomaly detection in an unseen target facility (the Secure Water Treatment testbed, SWaT, yielding 52 active telemetry channels), particularly under restricted target-data budgets (0%, 1%, 5%, 10%, and 100% of normal operational telemetry).
 
-This academic research progress report documents the scientific, mathematical, architectural, and verification status of the ORBIT project. Following an independent code audit and automated test verification (60 passed tests), we establish:
-1. The modular data pipeline, self-supervised masked temporal reconstruction engine, parameter-efficient residual bottleneck adapters, continuous timestamp score reconstruction, and bipartite event-matching evaluator are implemented and verified.
+This academic research progress report documents the scientific, mathematical, architectural, and verification status of the ORBIT project. Following an independent code audit, pipeline hardening, and automated test verification (72 passed tests across 12 modules), we establish:
+1. The modular data pipeline, self-supervised masked temporal reconstruction engine, parameter-efficient residual bottleneck adapters, modality-grouped sensor projections, continuous timestamp score reconstruction, and bipartite event-matching evaluator are implemented and verified.
 2. A critical historical data leakage defect—wherein target few-shot scaling statistics and constant-sensor masks were fitted across the entire 68,000-row target training split prior to budget allocation—has been identified, quarantined, and replaced with a **raw-timeline budget partitioner** enforcing physical temporal embargo gaps.
-3. Unresolved challenges and open engineering/scientific issues (designated Issues A through H) are formally characterized, including heterogeneous zero-shot schema constraints, small-sample calibration variance at 1% data, and checkpoint selection heuristics without validation splits.
-4. Historical pre-audit results have been isolated in a quarantine archive; the repaired multi-seed benchmark runner is implemented and scheduled for compute execution.
+3. Unresolved challenges and historical engineering issues (designated Issues A through H) have been characterized and Engineering Issues A, C, G, and H have been resolved; empirical limitations around heterogeneous zero-shot schemas, 1% calibration sample variance, and cross-week July regime drift on SWaT A8 are documented.
+4. Historical pre-audit results remain isolated in a quarantine archive; post-repair 5-seed forward transfer (`WADI -> SWaT`, mean & median feature aggregation, plus modality-grouped adapters), 3-seed reverse transfer (`SWaT -> WADI`), and post-repair in-domain baselines have been executed and statistically analyzed.
 
 This document serves as an authoritative progress record detailing the methodology, verified implementation, open limitations, and roadmap of this ongoing research.
 
@@ -310,41 +310,48 @@ Table 3 classifies every experiment artifact currently on disk by strict provena
 | **Source Masked Pretraining (SWaT)** | SWaT A8 | `ORBITPretrainer` | 6 epochs; val MSE `0.4205 -> 0.1940`; enriched backbone exported (`thresh=1.0596`) | **Verified Artifact** | `results/pretraining/swat/` |
 | **Post-Repair LSTM Baseline** | SWaT A8 | `LSTMAutoencoder` | 10 epochs; Timestamp AUROC `0.5950`, PR-AUC `0.0199`, Event-F1 `0.0759` (3/14) | **Verified Post-Repair** | `results/lstm_baseline/swat/` |
 | **Post-Repair Trans. Baseline** | SWaT A8 | `TransformerAutoencoder` | 10 epochs; Timestamp AUROC `0.5455`, PR-AUC `0.0199`, Event-F1 `0.1509` (4/14) | **Verified Post-Repair** | `results/transformer_baseline/swat/` |
+| **Post-Repair LSTM Baseline** | WADI A2 | `LSTMAutoencoder` | 6 epochs; Timestamp AUROC `0.6196`, PR-AUC `0.0987`, F1 `0.1115`, Event-F1 `0.0791` (7/14) | **Verified Post-Repair** | `results/lstm_baseline/wadi/` |
+| **Post-Repair Trans. Baseline** | WADI A2 | `TransformerAutoencoder` | 6 epochs; Timestamp AUROC `0.6656`, PR-AUC `0.2130`, F1 `0.2139`, Event-F1 `0.0390` (9/14) | **Verified Post-Repair** | `results/transformer_baseline/wadi/` |
 | **Legacy Transfer Runs (0–100%)** | WADI $\to$ SWaT | Adapter / Scratch / FT | Pre-audit window-level runs | **Quarantined** | `results/transfer_experiments/wadi_to_swat/legacy_unverified/` |
-| **Repaired 5-Seed Transfer** | WADI $\to$ SWaT | 4 Models $\times$ 5 Budgets | 5 seeds (`42,123,456,789,1011`), 17 conditions; 10% Adapter AUROC `0.8333 ± 0.0114` | **Verified Post-Repair** | `results/transfer_experiments/wadi_to_swat_repaired/` |
-| **Reverse Transfer (Seed 42)** | SWaT $\to$ WADI | 4 Models $\times$ 3 Budgets | 0% `UNAVAILABLE`; 1% Adapter AUROC `0.6075`; 5% Adapter AUROC `0.6865` | **Verified (1 Seed)** | `results/transfer_experiments/swat_to_wadi/` |
+| **Repaired 5-Seed Transfer (`mean`)** | WADI $\to$ SWaT | 4 Models $\times$ 5 Budgets | 5 seeds (`42,123,456,789,1011`), 17 conditions; 10% Adapter AUROC `0.8333 ± 0.0114` | **Verified Post-Repair** | `results/transfer_experiments/wadi_to_swat_repaired/` |
+| **5-Seed Feature-Median Ablation** | WADI $\to$ SWaT | 4 Models $\times$ 4 Budgets | 5 seeds; `10%` Adapter AUROC `0.7540 ± 0.0596`; `100%` recovers to `0.7246–0.7773` | **Verified Post-Repair** | `results/transfer_experiments/wadi_to_swat_median/` |
+| **5-Seed Modality-Adapter Ablation** | WADI $\to$ SWaT | `ModalityGrouped` Adapter | 5 seeds; `10%` AUROC `0.8144 ± 0.0103`, PR-AUC `0.1771 ± 0.0904`, F1 `0.0480` | **Verified Post-Repair** | `results/transfer_experiments/wadi_to_swat_modality_adapter/` |
+| **3-Seed Reverse Transfer** | SWaT $\to$ WADI | 4 Models $\times$ 4 Budgets | 3 seeds (`42,123,456`); 0% `UNAVAILABLE`; 5% Adapter `0.6948 ± 0.0095`; 10% Adapter `0.6937 ± 0.0033` | **Verified Post-Repair** | `results/transfer_experiments/swat_to_wadi/` |
 
 > **Quarantine Notice:** All metrics under `legacy_unverified/` and pre-repair baseline folders reflect window-level or leaky preprocessing setups and are retained exclusively for audit transparency.
 
-### 9.1 Verified 5-Seed Empirical Summary (`WADI -> SWaT`) & Statistical Tests
+### 9.1 Verified Multi-Seed Empirical Summary, Ablations & Bidirectional Transfer
 
-Full post-repair 5-seed statistics (`mean ± std`, 95% bootstrap CI, and paired Wilcoxon signed-rank tests) are recorded in `results/transfer_experiments/wadi_to_swat_repaired/statistical_analysis.md` and visualized in `ORBIT_RESEARCH_PROGRESS_REPORT/figures/`:
+Full statistical analyses (`mean ± std`, 95% bootstrap CI, paired Wilcoxon tests) are recorded under `results/transfer_experiments/*/statistical_analysis.md` and visualized in `ORBIT_RESEARCH_PROGRESS_REPORT/figures/`:
 
-- **10% Target Budget (`8,500` raw rows, `177` train windows, `35` cal windows):** `Pretrained + Adapter` achieves `0.8333 ± 0.0114` Timestamp AUROC and `0.2533 ± 0.0789` PR-AUC, significantly outperforming `LSTM Autoencoder` (`0.7806 ± 0.0139` AUROC, one-sided Wilcoxon $p = 0.0312$), and edging out `Scratch Transformer` (`0.8297 ± 0.0117`, $\Delta = +0.0036$, $p = 0.5000$) and `Full Fine-Tune` (`0.8267 ± 0.0087`, $\Delta = +0.0066$, $p = 0.0625$).
-- **1%, 5%, and 100% Budgets:** Timestamp AUROC remains near `0.46–0.65` and unadjusted Timestamp F1 remains `0.022–0.056` under the 99th-percentile calibration threshold due to small-sample calibration variance (`1` cal window at 1%) and cross-week plant regime drift between June normal files and July attack files.
-- **Modality-Grouped Projections (Phase 4):** Implemented `ModalityGroupedInputProjection` and `ModalityGroupedReconstructionHead` in `src/orbit/adaptation/modality.py` (grouping `flow`, `level`, `pressure`, `analytical`, `actuator`, `other` tags), integrated behind `use_modality_grouping=True` in `AdaptedTransformerModel`.
+- **10% Few-Shot Forward Transfer (`WADI -> SWaT`, `8,500` raw rows):** `Pretrained + Adapter` achieves `0.8333 ± 0.0114` Timestamp AUROC and `0.2533 ± 0.0789` PR-AUC, significantly outperforming `LSTM Autoencoder` (`0.7806 ± 0.0139` AUROC, one-sided Wilcoxon $p = 0.0312$) while training only `8.27%` of parameters, and edging out `Scratch Transformer` (`0.8297 ± 0.0117`, $\Delta = +0.0036$, $p = 0.5000$) and `Full Fine-Tune` (`0.8267 ± 0.0087`, $\Delta = +0.0066$, $p = 0.0625$).
+- **Regime-Drift Diagnostics & Feature-Median Scoring (`wadi_to_swat_median/`):** Channel-wise diagnostics revealed two mechanisms behind `mean` aggregation instability: (a) quasi-constant tags (`FIT602`, `DPIT301`) passing `1e-8` variance filtering in short `1%/5%` prefixes cause z-score clipping (`±10`), and (b) multi-week July sensor baseline drift (e.g., `AIT502`, `P101`, `MV201`) dominates channel-mean MSE across all test windows at `100%`. Switching `AnomalyEvaluator` to `feature_aggregation="median"` without test leakage recovers `100%` Timestamp AUROC across every model (`LSTM` `0.6481 -> 0.7698`, `Scratch` `0.5694 -> 0.7246`, `Adapter` `0.5862 -> 0.7259`, `Full FT` `0.5767 -> 0.7773`), while `Pretrained + Adapter` significantly outperforms `LSTM Autoencoder` across `1%`, `5%`, and `10%` (`p = 0.0312` one-sided). However, median aggregation trades off `10%` peak discrimination (`0.8333 -> 0.7540`) because attacks affecting only a small sensor subset are attenuated by the channel median.
+- **Modality-Grouped Projections (`wadi_to_swat_modality_adapter/`):** Evaluating `ModalityGroupedInputProjection` / `ModalityGroupedReconstructionHead` (`--use-modality-grouping`, grouping `flow`, `level`, `pressure`, `analytical`, `actuator`, `other` tags) across 5 seeds yields `0.5064 ± 0.0322` (`1%`), `0.4913 ± 0.0195` (`5%`), `0.8144 ± 0.0103` (`10%`, F1 `0.0480`), and `0.5796 ± 0.0134` (`100%`) Timestamp AUROC, performing slightly below ungrouped linear projections (`0.8333` at `10%`) due to reduced cross-modality mixing capacity prior to attention.
+- **Bidirectional Reverse Transfer (`SWaT -> WADI`, `swat_to_wadi/`, `n = 3` seeds `[42, 123, 456]`):** `0%` Strict Zero-Shot is `UNAVAILABLE` (`52 -> 123` unmapped schemas). On raw WADI budgets, `LSTM Autoencoder` leads at `1%` (`0.6330 ± 0.0031` AUROC) and `5%` (`0.7125 ± 0.0028`), whereas Transformer variants (`Scratch` `0.6968 ± 0.0100`, `Full FT` `0.6968 ± 0.0049`, `Adapter` `0.6937 ± 0.0033`) slightly edge `LSTM` (`0.6810 ± 0.0185`) at `10%`, with Adapter attaining the highest `10%` Timestamp F1 (`0.2272 ± 0.0051`). None of the `SWaT -> WADI` Transformer comparisons reach paired significance at $n=3$ ($p \ge 0.125$).
 
 ---
 
 ## 10. Technical Verification and Testing
 
-The automated test suite was executed in the rebuilt Python 3.13 `.venv` (`PyTorch 2.15.0`) via `.venv\Scripts\pytest.exe -v`, passing **70 tests** across 11 test modules (`test_modality.py` added).
+The automated test suite was executed in the Python 3.13.17 `.venv` (`PyTorch 2.15.0+cpu`) via `.\.venv\Scripts\pytest.exe -v`, passing **72 tests across 12 test modules**.
 
 #### Table 4: Automated Test Suite Execution Breakdown
 
 | Test Module | Collected / Passed | Verification Coverage Scope |
 | :--- | :---: | :--- |
-| `tests/test_adaptation.py` | 12 / 12 | `TemporalAdapterLayer`, backbone freezing, tensor boolean guards, checkpoint roundtrips, zero-shot mapping validation |
+| `tests/test_adaptation.py` | 13 / 13 | `TemporalAdapterLayer`, backbone freezing, tensor boolean guards, checkpoint roundtrips, zero-shot mapping & permutation rejection |
 | `tests/test_config.py` | 7 / 7 | Dataset path resolution (`swat`, `wadi`), YAML loading, architecture and source-dataset checkpoint compatibility |
 | `tests/test_data_budgets.py` | 6 / 6 | Strict-inclusive raw ceilings, single-window boundaries, disjoint embargo gaps, test-label isolation |
 | `tests/test_data_pipeline.py` | 6 / 6 | Chronological splits, median imputation, constant-column filtering, zero-leakage `IndustrialScaler` fitting |
-| `tests/test_evaluation_timestamps.py` | 8 / 8 | Continuous timestamp score reconstruction (`mean`/`max`), threshold scale alignment, Kuhn-Munkres optimal matching |
+| `tests/test_evaluation_timestamps.py` | 9 / 9 | Continuous timestamp score reconstruction (`mean`/`max`), `median`/`trimmed_mean` feature aggregation, threshold scale alignment, Kuhn-Munkres optimal matching |
 | `tests/test_lstm_baseline.py` | 4 / 4 | `LSTMAutoencoder` tensor shapes, error reduction, trainer/evaluator integration |
-| `tests/test_masked_pretraining.py` | 4 / 4 | `MaskGenerator` (`block_time`, `random_token`, `hybrid`), masked-only MSE loss, backbone export |
+| `tests/test_masked_pretraining.py` | 5 / 5 | `MaskGenerator` (`block_time`, `random_token`, `hybrid`), masked-only MSE loss, backbone provenance export |
+| `tests/test_modality.py` | 2 / 2 | Physical tag modality inference and `ModalityGroupedInputProjection` / `AdaptedTransformerModel` forward checks |
 | `tests/test_smoke_transfer.py` | 1 / 1 | End-to-end synthetic transfer sanity pipeline |
-| `tests/test_transfer_runner.py` | 8 / 8 | CLI/YAML precedence, 1% 2-way SWaT split (`386`/`166`), calibration isolation, shared zero-shot, heterogeneous rejection |
+| `tests/test_trainer.py` | 2 / 2 | Terminal no-validation policy (`no_val_policy="terminal"`) and best-epoch restoration |
+| `tests/test_transfer_runner.py` | 13 / 13 | CLI/YAML precedence, 1% 2-way SWaT split (`386`/`166`), calibration isolation, shared zero-shot, heterogeneous rejection, modality & aggregation flags |
 | `tests/test_transformer_baseline.py` | 4 / 4 | Domain projections, positional encodings, `TransformerAutoencoder` forward/training |
-| **Total Test Suite** | **60 / 60** | **100% Passing (38.98s; CPU environment; 2 single-class warnings)** |
+| **Total Test Suite** | **72 / 72** | **100% Passing (10.58s; CPU environment)** |
 
 ---
 
@@ -360,8 +367,8 @@ The automated test suite was executed in the rebuilt Python 3.13 `.venv` (`PyTor
 | **ISSUE-D** | **LOW** | `src/orbit/adaptation/transfer.py` | **Dual Budget Helper Coexistence:** Legacy window-level `allocate_target_budget()` remains in `transfer.py` alongside canonical `allocate_raw_target_budget()` for legacy tests; adding formal deprecation warnings removes accidental misuse risk. |
 | **ISSUE-E** | **MEDIUM** | `src/orbit/adaptation/adapter.py` | **Domain Projection Re-Initialization:** Target projection (`52->64`) and reconstruction head (`64->52`) are freshly initialized rather than transferred, requiring target samples to learn channel reconstructions. |
 | **ISSUE-F** | **MEDIUM** | `src/orbit/evaluation/metrics.py` | **Metric Interpretation Consistency:** Both unadjusted timestamp F1 and point-adjusted F1 are computed; because long SWaT attacks inflate point-adjusted metrics, primary scientific claims must prioritize unadjusted timestamp metrics and Kuhn-Munkres event F1. |
-| **ISSUE-G** | **LOW** | `configs/transfer_config.yaml` vs `RESEARCH_PROTOCOL.md` | **Seed List Alignment:** `configs/transfer_config.yaml` lists 3 seeds `[42, 43, 44]`, whereas `RESEARCH_PROTOCOL.md` specifies 5 seeds `[42, 123, 456, 789, 1011]`. CLI override (`--seeds`) must be passed or YAML updated prior to final runs. |
-| **ISSUE-H** | **CRITICAL** | `experiments/run_transfer_experiments.py`; host CPU runtime | **Multi-Seed Real-Data Execution Pending:** Hardware in this environment is CPU-only (`PyTorch 2.15.0+cpu`). Full multi-seed runs on real SWaT telemetry remain unexecuted post-hardening. |
+| **ISSUE-G** | **RESOLVED** | `configs/transfer_config.yaml` vs `RESEARCH_PROTOCOL.md` | **Seed List Alignment:** `configs/transfer_config.yaml` and benchmark execution now standardize on the 5 protocol seeds `[42, 123, 456, 789, 1011]`. |
+| **ISSUE-H** | **RESOLVED** | `experiments/run_transfer_experiments.py` | **Multi-Seed Real-Data Execution:** 5-seed forward transfer (`mean`, `median`, and `modality-grouped`), 3-seed reverse transfer (`SWaT -> WADI`), and post-repair baselines have been executed on CPU. |
 
 ---
 
@@ -414,34 +421,32 @@ The automated test suite was executed in the rebuilt Python 3.13 `.venv` (`PyTor
 | Subsystem Component | State | Verification Evidence | Readiness Status |
 | :--- | :---: | :--- | :--- |
 | **Data Ingestion (`loading.py`, `schema.py`)** | Complete | Verified on WADI A2 & SWaT A8 | **RESEARCH READY** |
-| **Raw Timeline Budget Partitioner (`transfer.py`)** | Complete | 60/60 tests (`test_data_budgets.py`) | **RESEARCH READY** |
+| **Raw Timeline Budget Partitioner (`transfer.py`)** | Complete | 72/72 tests (`test_data_budgets.py`) | **RESEARCH READY** |
 | **Train-Only Preprocessing (`preprocessing.py`)** | Complete | Zero-leakage unit tests pass | **RESEARCH READY** |
 | **Sliding Window Generator (`windowing.py`)** | Complete | Shape & label policy tested | **RESEARCH READY** |
-| **LSTM & Scratch Transformer Baselines** | Complete | Forward & trainer tests pass | **RESEARCH READY** |
-| **Masked SSL Pretraining (`orbit.py`)** | Complete | WADI checkpoint (`0.1894` val MSE) | **RESEARCH READY** |
+| **LSTM & Scratch Transformer Baselines** | Complete | SWaT & WADI baselines executed | **RESEARCH READY** |
+| **Masked SSL Pretraining (`orbit.py`)** | Complete | WADI (`0.1894`) & SWaT (`0.1940`) MSE | **RESEARCH READY** |
 | **Residual Bottleneck Adapters (`adapter.py`)** | Complete | Freezing & gradient tests pass | **RESEARCH READY** |
-| **Timestamp Scoring & Event Matching (`metrics.py`)**| Complete | Kuhn-Munkres tests pass | **RESEARCH READY** |
-| **Multi-Seed Transfer CLI (`run_transfer_experiments.py`)**| Complete | Smoke-tested; awaits compute | **READY TO EXECUTE** |
+| **Timestamp Scoring & Event Matching (`metrics.py`)**| Complete | `mean`/`median`/`trimmed_mean` & MAD threshold | **RESEARCH READY** |
+| **Multi-Seed Transfer CLI (`run_transfer_experiments.py`)**| Complete | 5-seed `WADI->SWaT` + ablations executed | **RESEARCH READY** |
 | **Zero-Shot Metadata Export (`checkpoint.py`, `orbit.py`)** | Complete | WADI & SWaT `pretrained_backbone.pt` export full projections, schema, stats & threshold | **RESEARCH READY** |
 | **No-Validation Trainer Mode (`trainer.py`)** | Complete | Defaults to `no_val_policy="terminal"` (`terminal_model.pt`) | **RESEARCH READY** |
-| **Statistical Analysis & Figures (`experiments/`)** | Complete | `run_statistical_analysis.py` & `generate_figures.py` executed | **RESEARCH READY** |
-| **Modality-Grouped Projections (`modality.py`)** | Complete | Unit-tested in `tests/test_modality.py`; ready for ablation runs | **RESEARCH READY** |
-| **Reverse Transfer (`SWaT -> WADI`)** | Partial | Seed 42 (`0%, 1%, 5%`) completed in `results/transfer_experiments/swat_to_wadi/` | **IN PROGRESS** |
+| **Statistical Analysis & Figures (`experiments/`)** | Complete | `run_statistical_analysis.py` & `fig1–fig4` generated | **RESEARCH READY** |
+| **Modality-Grouped Projections (`modality.py`)** | Complete | Unit-tested + 5-seed `WADI->SWaT` benchmarked | **RESEARCH READY** |
+| **Reverse Transfer (`SWaT -> WADI`)** | Complete | 3 seeds (`42, 123, 456`) completed & analyzed | **RESEARCH READY** |
 
 ---
 
 ## 15. Immediate Next Steps
 
-1. **Enforce Fixed-Epoch Terminal Checkpointing (Issue C):** Update `ModelTrainer.fit()` so `val_loader is None` saves terminal epoch weights instead of selecting minimum `train_loss`.
-2. **Bundle Source Metadata in `export_backbone()` (Issue A):** Include `source_dim`, projections, scaling metadata, and validation threshold inside exported backbone checkpoints.
-3. **Align Seed Configuration (Issue G):** Standardize `configs/transfer_config.yaml` to the 5 protocol seeds `[42, 123, 456, 789, 1011]`.
-4. **Execute Post-Hardening Multi-Seed Benchmark (Issue H):** Run `experiments/run_transfer_experiments.py` across all 5 seeds on GPU/dedicated compute and perform Q4 2026 statistical analysis.
+1. **Manuscript & Final Presentation Assembly (Phase 6):** Synthesize verified benchmark tables, `fig1–fig4`, and honest scientific findings (10% adapter regime, median drift trade-off, modality ablation, bidirectional results) into the final thesis/paper deliverable.
+2. **Optional Adaptive Calibration Exploration:** Evaluate conformal or rolling drift-aware thresholding to improve operating-point Timestamp F1 without relying on July target data.
 
 ---
 
 ## 16. Conclusion
 
-The ORBIT framework has established a rigorously engineered, zero-leakage software foundation for studying self-supervised temporal transfer in industrial physical telemetry. Following independent code audits, critical pre-audit flaws in target normalization leakage, boundary window overlap, threshold scale alignment, and greedy event matching have been eliminated and verified across 60 passing automated tests. Unreproduced legacy runs remain cleanly quarantined, and the planned multi-seed benchmark on real SWaT and WADI historian telemetry is ready for final execution and Q4 2026 statistical evaluation.
+The ORBIT framework has established and executed a leakage-free benchmark for self-supervised temporal transfer in industrial physical telemetry. All 72 automated tests pass across 12 modules, and complete multi-seed `WADI -> SWaT` experiments, feature-median regime-drift ablations, modality-grouped adapter ablations, 3-seed `SWaT -> WADI` reverse transfer, and post-repair in-domain baselines are verified on disk.
 
 ---
 
