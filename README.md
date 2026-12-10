@@ -80,7 +80,7 @@ Reconstructed Telemetry X_hat [B, L=128, F_tgt]
 - **SWaT A8 (`52` features, 6 epochs):** Masked validation MSE decreased from `0.4205` (epoch 1) to **`0.1940`** (epoch 6); exported source 99th-percentile validation threshold = `1.0596`.
 
 <p align="center">
-  <img src="ORBIT_RESEARCH_PROGRESS_REPORT/figures/fig2_pretraining_loss.png" alt="WADI Pretraining Loss Curve" width="62%">
+  <img src="figures/fig2_pretraining_loss.png" alt="WADI Pretraining Loss Curve" width="62%">
 </p>
 
 ### 2. `WADI → SWaT` Multi-Seed Transfer Benchmark (`n = 5` seeds)
@@ -108,11 +108,11 @@ All results below are from the post-repair raw-timeline benchmark (`results/tran
 | **100.0%** | Pretrained + Full Fine-Tune | `0.5767 ± 0.0350` | `0.0204 ± 0.0017` | `0.0401 ± 0.0041` | **`0.0986 ± 0.0303`** |
 
 <p align="center">
-  <img src="ORBIT_RESEARCH_PROGRESS_REPORT/figures/fig1_budget_scaling_auroc_prauc.png" alt="WADI to SWaT AUROC and PR-AUC Scaling" width="95%">
+  <img src="figures/fig1_budget_scaling_auroc_prauc.png" alt="WADI to SWaT AUROC and PR-AUC Scaling" width="95%">
 </p>
 
 <p align="center">
-  <img src="ORBIT_RESEARCH_PROGRESS_REPORT/figures/fig3_event_vs_timestamp_f1.png" alt="Thresholded Timestamp F1 and Optimal Event F1" width="95%">
+  <img src="figures/fig3_event_vs_timestamp_f1.png" alt="Thresholded Timestamp F1 and Optimal Event F1" width="95%">
 </p>
 
 #### Key Empirical Observations & Honest Limitations
@@ -142,7 +142,7 @@ Evaluated across seeds `[42, 123, 456]` (`4` epochs, `results/transfer_experimen
 | **10.0%** | LSTM / Scratch / Adapter / Full FT | `0.6810` / **`0.6968`** / `0.6937` / **`0.6968`** | `0.1226` / **`0.1399`** / `0.1389` / `0.1368` | `0.2049` / `0.2154` / **`0.2272`** / `0.2126` | `0.0170` / `0.0168` / `0.0159` / **`0.0179`** |
 
 <p align="center">
-  <img src="ORBIT_RESEARCH_PROGRESS_REPORT/figures/fig4_ablations_and_reverse.png" alt="Ablations and Bidirectional SWaT to WADI Transfer" width="95%">
+  <img src="figures/fig4_ablations_and_reverse.png" alt="Ablations and Bidirectional SWaT to WADI Transfer" width="95%">
 </p>
 
 ### 5. Post-Repair In-Domain Baselines
@@ -178,7 +178,7 @@ ORBIT/
 │   ├── run_statistical_analysis.py       # Bootstrap CIs & paired Wilcoxon tests
 │   └── generate_figures.py               # Publication-ready Matplotlib figures
 ├── tests/                                # 12 pytest modules (72 unit & integration tests)
-├── ORBIT_RESEARCH_PROGRESS_REPORT/       # Progress report, slide deck & generated figures
+├── figures/                              # Publication-ready Matplotlib figures
 ├── RESEARCH_PROTOCOL.md                  # Formal scientific protocol & definitions
 ├── pyproject.toml                        # PEP 621 package & pytest config
 └── requirements.txt

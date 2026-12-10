@@ -93,6 +93,7 @@ ORBIt.zip
 /ORBIT_Agent_Execution_Pack/
 /ORBIT_Second_Repair_Pack/
 /ORBIT_AI_Knowledge_Base/
+/ORBIT_RESEARCH_PROGRESS_REPORT/
 /.agents/
 skills-lock.json
 *.log

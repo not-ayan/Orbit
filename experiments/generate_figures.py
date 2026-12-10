@@ -283,7 +283,7 @@ def main() -> None:
     parser.add_argument(
         "--out-dir",
         type=str,
-        default="ORBIT_RESEARCH_PROGRESS_REPORT/figures",
+        default="figures",
     )
     args = parser.parse_args()
 
